@@ -93,7 +93,7 @@ class LedgerTest(HomeTest):
         self.assertEqual([p['id'] for p in ledger.queue(self.conn, 'connect', 'c')], [b, a])
         ledger.log_touch(self.conn, a, 'linkedin', 'connect', 'accepted')
         ledger.log_touch(self.conn, b, 'linkedin', 'connect', 'accepted')
-        self.assertEqual([p['id'] for p in ledger.queue(self.conn, 'message', 'c')], [b, a])
+        self.assertEqual([p['id'] for p in ledger.queue(self.conn, 'message', 'c')], [b])  # one per company
         ledger.upsert_company(self.conn, 'X', 'x.com', qualified=0)
         self.assertEqual(ledger.queue(self.conn, 'message', 'c'), [])  # disqualified after the accept
         ledger.upsert_company(self.conn, 'X', 'x.com', qualified=1)
@@ -102,6 +102,55 @@ class LedgerTest(HomeTest):
         ledger.record_reply(self.conn, b, 'linkedin', 'yes')
         self.assertEqual(self.conn.execute('select status from people where id=?', (b,)).fetchone()[0], 'replied')
         self.assertEqual(ledger.queue(self.conn, 'message', 'c'), [])  # colleague replied
+
+    def test_queue_keeps_company_rules_within_one_tick(self):
+        self.activate('c')
+        x = ledger.upsert_company(self.conn, 'X', 'x.com')
+        a, b = (ledger.upsert_person(self.conn, n, x) for n in ('A', 'B'))
+        for p in (a, b):
+            ledger.log_touch(self.conn, p, 'linkedin', 'connect', 'accepted')
+        self.assertEqual([p['id'] for p in ledger.queue(self.conn, 'message', 'c')], [a])  # one cold contact per company
+        y = ledger.upsert_company(self.conn, 'Y', 'y.com')
+        ys = [ledger.upsert_person(self.conn, f'Y{i}', y) for i in range(8)]
+        for p in ys[:4]:
+            ledger.log_touch(self.conn, p, 'linkedin', 'connect', 'sent')
+        self.assertEqual([p['id'] for p in ledger.queue(self.conn, 'connect', 'c') if p['company_id'] == y], [ys[4]])
+
+    def test_drafted_and_dry_run_touches_in_queues(self):
+        self.activate('c')
+        x = ledger.upsert_company(self.conn, 'X', 'x.com')
+        a = ledger.upsert_person(self.conn, 'A', x)
+        ledger.log_touch(self.conn, a, 'linkedin', 'connect', 'dry_run')
+        self.assertEqual([p['id'] for p in ledger.queue(self.conn, 'connect', 'c')], [a])  # dry run sent nothing
+        ledger.log_touch(self.conn, a, 'linkedin', 'connect', 'drafted')
+        self.assertEqual(ledger.queue(self.conn, 'connect', 'c'), [])
+        ledger.log_touch(self.conn, a, 'linkedin', 'connect', 'accepted')
+        ledger.log_touch(self.conn, a, 'linkedin', 'message', 'dry_run')
+        self.assertEqual([p['id'] for p in ledger.queue(self.conn, 'message', 'c')], [a])
+        ledger.log_touch(self.conn, a, 'linkedin', 'message', 'drafted')
+        self.assertEqual(ledger.queue(self.conn, 'message', 'c'), [])  # waits for the user's approval
+
+    def test_set_company_disqualifies(self):
+        self.activate('c')
+        x = ledger.upsert_company(self.conn, 'Rival', 'rival.com')
+        old = ledger.upsert_person(self.conn, 'A', x)
+        self.assertEqual(ledger.main(['set-company', 'rival.com', 'qualified=0', 'disqualify_reason=competitor']), 0)
+        self.assertNotIn(old, [p['id'] for p in ledger.queue(ledger.connect(), 'connect', 'c')])
+        new = ledger.add_prospect(ledger.connect(), name='B', role='CMO', company='Rival')
+        self.assertEqual(self.conn.execute('select do_not_contact from people where id=?', (new,)).fetchone()[0], 1)
+        with self.assertRaises(ValueError):
+            ledger.set_company(self.conn, x, host='y.com')
+
+    def test_follow_up_done_and_move(self):
+        x = ledger.upsert_company(self.conn, 'X', 'x.com')
+        p = ledger.upsert_person(self.conn, 'A', x)
+        f = ledger.add_follow_up(self.conn, p, '2026-12-03T10:00:00+00:00', 'linkedin_follow_up')
+        g = ledger.add_follow_up(self.conn, p, '2026-12-03T11:00:00+00:00', 'linkedin_follow_up')
+        self.assertEqual(ledger.main(['follow-up-done', str(f)]), 0)
+        self.assertEqual(ledger.main(['follow-up-move', str(g), '2026-12-10T09:00:00+00:00']), 0)
+        conn = ledger.connect()
+        self.assertEqual(ledger.due_follow_ups(conn, '2026-12-04T00:00:00+00:00'), [])  # sent one gone, other moved
+        self.assertEqual([r['id'] for r in ledger.due_follow_ups(conn, '2026-12-10T09:00:00+00:00')], [g])
 
     def test_reply_closes_follow_ups(self):
         x = ledger.upsert_company(self.conn, 'X', 'x.com')

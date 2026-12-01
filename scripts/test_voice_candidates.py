@@ -29,6 +29,11 @@ class VoiceCandidatesTest(unittest.TestCase):
         items, _ = vc.collect(own_emails=['max@example.com'], mail=[mail], allow_after=True)
         self.assertEqual(len(items), 2)
 
+    def test_from_header_with_display_name(self):
+        mail = self.write('m.json', [{'from': 'Max Muster <Max@example.com>', 'date': '2021-03-04', 'text': OLD}])
+        items, _ = vc.collect(own_emails=['max@example.com'], mail=[mail])
+        self.assertEqual([t for _, _, t in items], [OLD])
+
     def test_iban_and_links_are_filtered(self):
         mail = self.write('m.json', [
             {'from': 'max@example.com', 'date': '2021-01-01', 'text': 'Bitte überweis es auf DE89 3704 0044 0532 0130 00, danke dir.'},

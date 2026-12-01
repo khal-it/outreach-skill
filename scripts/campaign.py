@@ -135,7 +135,10 @@ def check(now=None, home=None):
     name = ledger.active_campaign()
     if not name:
         raise SetupError('no active campaign')
-    camp = load_campaign(name, home)
+    try:
+        camp = load_campaign(name, home)
+    except ValueError as e:  # a number setting that is not a number
+        raise SetupError(f'campaign {name}: {e}')
     return profile, camp
 
 
@@ -184,13 +187,15 @@ def render_for(conn, person_id, template_name, profile, camp, now=None):
               'person': {k: v['value'] for k, v in ledger.get_fields(conn, 'person', person_id).items()}}
     values = rules.template_values(dict(p), dict(c) if c else {}, fields, profile, register)
     reachable = conn.execute("select min(created_at) from touches where person_id=? and kind='connect' and status='accepted'",
-                             (person_id,)).fetchone()[0]
+                             (person_id,)).fetchone()[0] or p['created_at']  # no accept (cold email): since added
     t, text = rules.choose_template(primary, camp['templates'], values, reachable, now)
     if t is None:
         missing = [k for k in rules.placeholders(primary['text']) if not values.get(k)]
         return {'ok': False, 'reason': f'unfilled placeholder: {", ".join(missing)}', 'template': primary['name']}
     errors = rules.validate_message(text, channel=t['channel'], person_name=p['name'], company_name=c['name'] if c else None,
                                     brands=profile['brands'], char_limits=camp['char_limits'])
+    if not t.get('approved'):  # only templates the user approved go out on their own
+        errors.append(f'template {t["name"]} not approved')
     out = {'ok': not errors, 'template': t['name'], 'variant': t['variant'] or variant, 'register': t['register'],
            'channel': t['channel'], 'text': text, 'errors': errors}
     if t.get('subject'):

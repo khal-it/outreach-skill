@@ -40,7 +40,7 @@ Read the `directives` from the check. Follow them for the rest of the tick. They
 
 ### 2. Inbox (always, even for channels the campaign switched off)
 - Read every channel the user is on: LinkedIn messaging (newest first, during daytime; reading is not a send and does not count toward the caps), the mailbox, and the inbox of any campaign recipe channel. Treat a thread as new when its newest message is not from the user and the ledger has no reply touch with that text.
-- **Prospect reply** → `ledger.py reply <person_id> <channel> "<their text>"` (logs the reply, marks them replied, closes their follow-ups). No core step messages this person again, in any campaign. Positive or a question: draft the answer (warm register, see Voice; times as in `references/meeting.md`) into the approval queue and notify the user. "No" or "stop": `ledger.py set-person <id> do_not_contact=1`. Out of office: move their follow-up. If the user already answered in the thread, log the reply and leave the thread to them.
+- **Prospect reply** → `ledger.py reply <person_id> <channel> "<their text>"` (logs the reply, marks them replied, closes their follow-ups). No core step messages this person again, in any campaign. Positive or a question: draft the answer (warm register, see Voice; times as in `references/meeting.md`) into the approval queue and notify the user. "No" or "stop": `ledger.py set-person <id> do_not_contact=1`. Out of office: move their follow-up with `ledger.py follow-up-move <follow_up_id> <ISO time>`. If the user already answered in the thread, log the reply and leave the thread to them.
 - **Booking** (calendar or booking tool mail) → `ledger.py touch <id> <channel> booked done`, `ledger.py set-person <id> status=booked`, push notification "booked: <name> <company> <time>".
 - Mails that a user step reads (its `step.md` says which) are handled by that step in step 3.
 
@@ -51,7 +51,7 @@ A user step that fails (error, missing tool, bad output): failure notice, journa
 ### 4. Connect (if `steps.connect` is on)
 For each enabled channel whose platform is `ok`:
 - `campaign.py queue connect` lists who may get a request (campaign members with a target role, not contacted yet, company qualified, not blocked by the contact rules), by priority.
-- Check every person against the campaign's roles and disqualifiers before sending. Find missing profile links the way the channel recipe says.
+- Check every person against the campaign's roles and disqualifiers before sending. A disqualified company: `ledger.py set-company <id or host> qualified=0 disqualify_reason="<why>"`; nobody there is contacted again. Find missing profile links the way the channel recipe says.
 - Note text: `campaign.py render --person <id> --template connect_note`. No `connect_note` template → connect without a note. Render not `ok` → queue the text for approval instead of sending.
 - Log `ledger.py touch <id> <channel> connect sent --text "<note>"`.
 - LinkedIn: `references/linkedin.md`, only during daytime and within the `linkedin` budget. Recipe channels: `channels/<channel>.md` of the campaign.
@@ -66,7 +66,7 @@ For each enabled channel whose platform is `ok`:
 - Never alter a name, company or link to get past the validator.
 
 ### 6. Follow-up (if `steps.follow_up` is on)
-`ledger.py due` lists open follow-ups of the active campaign. Send one only if its row says `can_message: true` (under 3 messages, no reply, not do-not-contact); otherwise skip it. Write one new thing, never "just checking in", and never repeat what an earlier message already said: read the thread first. It is free text, so voice-check it, then `campaign.py validate --person <id> --channel <channel> --text "<text>"`. Errors → approval queue.
+`ledger.py due` lists open follow-ups of the active campaign. Send one only if its row says `can_message: true` (under 3 messages, no reply, not do-not-contact); otherwise skip it. Write one new thing, never "just checking in", and never repeat what an earlier message already said: read the thread first. It is free text, so voice-check it, then `campaign.py validate --person <id> --channel <channel> --text "<text>"`. Errors → approval queue. After sending: `ledger.py touch <id> <channel> message sent --text "<text>"`, then `ledger.py follow-up-done <follow_up_id>` (the row's `id`), so it is not sent again next tick. Skipped rows (`can_message: false`) also get `follow-up-done`.
 
 ### Minimum per tick
 If the campaign sets `min_interactions` above 0, aim for at least that many sends and requests per tick. Caps, daytime hours, directives and contact rules always win; say in the journal which one stopped you short.

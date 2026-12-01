@@ -23,7 +23,7 @@ def can_message(conn, person_id):
 
 def company_slots_left(conn, company_id):
     n = conn.execute('select count(distinct p.id) n from people p join touches t on t.person_id=p.id '
-                     'where p.company_id=?', (company_id,)).fetchone()['n']
+                     "where p.company_id=? and t.kind!='search' and t.status!='dry_run'", (company_id,)).fetchone()['n']
     return max(0, MAX_PER_COMPANY - n)
 
 
@@ -137,7 +137,7 @@ def choose_template(primary, templates, values, reachable_since=None, now=None):
     if not fb or reachable_since is None:
         return None, None
     now = now or datetime.now(timezone.utc)
-    if now - datetime.fromisoformat(reachable_since) < timedelta(hours=float(primary.get('fallback_after', 0))):
+    if now - datetime.fromisoformat(reachable_since) < timedelta(hours=float(primary.get('fallback_after') or 0)):
         return None, None
     fallback = next((t for t in templates if t['name'] == fb and t.get('register') == primary.get('register')
                      and t.get('variant') in (None, primary.get('variant'))), None) \

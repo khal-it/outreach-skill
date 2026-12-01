@@ -4,6 +4,7 @@ WhatsApp _chat.txt exports, the LinkedIn data export's messages.csv, and pasted 
 Only the user's own words from before --before (default 2022-11-30, before AI writing tools) are kept.
 Output: a numbered Markdown list for the user to approve, in OUTREACH_HOME/voice/. Nothing leaves the machine."""
 import argparse, csv, html, json, os, re, sys
+from email.utils import parseaddr
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
@@ -45,7 +46,7 @@ def keep(t):
 
 def from_mail(path, own_emails):
     for m in json.load(open(path, encoding='utf-8')):
-        if (m.get('from') or '').lower() in own_emails:
+        if parseaddr(m.get('from') or '')[1].lower() in own_emails:
             yield ('mail', iso_date(m.get('date')), m.get('text') or '')
 
 

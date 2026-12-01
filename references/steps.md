@@ -40,4 +40,4 @@ Done when: the cap is reached or nobody is left.
 
 ### Templates and fallbacks
 
-A template goes out only when every placeholder has a value. A template can name a `fallback` and a waiting time `fallback_after` in hours: once the person accepted longer ago than that and the primary still can't be filled, the fallback is used if it can be. Variants of one template share the name; each person keeps their variant for the whole experiment.
+A template goes out only when every placeholder has a value. A template can name a `fallback` and a waiting time `fallback_after` in hours: once the person accepted longer ago than that (without an accept, e.g. cold email: since they were added to the ledger) and the primary still can't be filled, the fallback is used if it can be. Variants of one template share the name; each person keeps their variant for the whole experiment.
