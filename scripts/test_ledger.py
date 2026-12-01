@@ -18,6 +18,19 @@ class HomeTest(unittest.TestCase):
             f.write(name + '\n')
 
 
+class SavedHomeTest(unittest.TestCase):
+    def test_env_then_saved_file_then_default(self):
+        with tempfile.TemporaryDirectory() as d:
+            saved = os.path.join(d, 'home')
+            with mock.patch.object(ledger, 'SAVED_HOME', saved), mock.patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(ledger.home(), os.path.expanduser('~/norlin-outreach'))
+                with open(saved, 'w') as f:
+                    f.write('/tmp/other-home\n')
+                self.assertEqual(ledger.home(), '/tmp/other-home')
+                os.environ['OUTREACH_HOME'] = '/tmp/env-home'
+                self.assertEqual(ledger.home(), '/tmp/env-home')
+
+
 class OutreachHomeTest(HomeTest):
     def test_env_var_moves_every_runtime_path(self):
         self.activate('cold-q1')
