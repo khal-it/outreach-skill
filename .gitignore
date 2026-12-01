@@ -1,0 +1,10 @@
+__pycache__/
+*.db
+*.db-*
+voice/
+.unslop/
+profile.md
+ledger.db
+journal*
+campaigns/
+steps/
