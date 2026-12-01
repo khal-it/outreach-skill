@@ -6,8 +6,18 @@ from zoneinfo import ZoneInfo
 import rules
 
 
+SAVED_HOME = os.path.expanduser('~/.config/outreach/home')
+
+
 def home():
-    return os.path.expanduser(os.environ.get('OUTREACH_HOME', '~/norlin-outreach'))
+    """$OUTREACH_HOME, else the folder saved in SAVED_HOME (set when the user picks an existing campaign), else ~/norlin-outreach."""
+    if os.environ.get('OUTREACH_HOME'):
+        return os.path.expanduser(os.environ['OUTREACH_HOME'])
+    try:
+        saved = open(SAVED_HOME).read().strip()
+    except OSError:
+        saved = ''
+    return os.path.expanduser(saved or '~/norlin-outreach')
 
 
 def path(*parts):

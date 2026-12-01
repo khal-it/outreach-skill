@@ -10,13 +10,25 @@ One tick = one fresh session. Do the steps once, write everything back, and end.
 ## Paths
 
 - `<skill>` is the base directory this skill was loaded from. Scripts: `python3 <skill>/scripts/ledger.py`, `python3 <skill>/scripts/campaign.py`.
-- `<home>` is `$OUTREACH_HOME`, default `~/norlin-outreach`. It holds everything that belongs to the user and never goes into the skill repo:
+- `<home>` is `$OUTREACH_HOME`, else the folder saved in `~/.config/outreach/home`, else `~/norlin-outreach`. It holds everything that belongs to the user and never goes into the skill repo:
   `profile.md`, `ledger.db`, `ACTIVE` (name of the active campaign), `campaigns/<name>/` (`campaign.md`, `messages.md`, optional `channels/*.md`), `steps/<name>/step.md`, `voice/`, `journal.md` and `journal/`, `PAUSE`, `DRY_RUN`.
 - References: `references/linkedin.md`, `references/email.md` (channel recipes), `references/steps.md` (user steps and campaign files), `references/setup.md` (setup mode), `references/meeting.md` (proposing times).
 
+## Start
+
+`/outreach tick` (what the scheduled job calls) runs the Tick below and never asks anything. A request that names a mode below goes straight to that mode. Any other launch (a bare `/outreach`, "start outreach") first asks with AskUserQuestion: start a new campaign, or continue an existing one?
+
+- **New campaign** → Setup mode (`references/setup.md`): profile and voice card first if `<home>` has none, then part 3.
+- **Existing campaign** → ask for its path, then resolve it:
+  - a folder with `campaign.md` → it is the campaign, `<home>` is two folders up, the name is the folder name;
+  - a folder with `campaigns/` → it is `<home>`; list its campaigns and ask which one;
+  - anything else → say what is missing and ask again.
+
+  Write `<home>` (absolute) into `~/.config/outreach/home` and the name into `<home>/ACTIVE`. If `$OUTREACH_HOME` is set to another folder, say that it overrides the saved path. Run `campaign.py check`, then answer as in Progress mode. Ticks pick up this campaign from now on.
+
 ## Modes
 
-- **Tick** (the scheduled job): the steps below.
+- **Tick** (the scheduled job, `/outreach tick`): the steps below.
 - **Progress** ("how is outreach going", "who replied"): read `ledger.py status`, `ledger.py due` and the last 40 lines of the journal, answer, do nothing else.
 - **Setup** (no profile yet, "set up outreach", "new campaign", "rebuild my voice card"): follow `references/setup.md`.
 - **Standing order** ("no LinkedIn until Monday", "skip company X"): `ledger.py directive add "<order>" [--campaign <name>] [--expires <ISO time>]`. Without `--campaign` it applies to every campaign. `directive list` shows the active ones, `directive done <id>` closes one.

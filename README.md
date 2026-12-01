@@ -27,7 +27,9 @@ Templates only go out once you approved them. Setup writes the date into each te
 
 ## Run it
 
-Ask for one tick ("run one outreach tick"), or put it on a schedule, for example with `/loop`. At night the job only runs every 20 minutes.
+A bare `/outreach` asks first: start a new campaign, or continue an existing one. For an existing one you give its path (the campaign folder or your outreach folder), and it is saved in `~/.config/outreach/home` for later ticks.
+
+Ask for one tick with `/outreach tick`, or put that on a schedule, for example `/loop /outreach tick`. The schedule has to use `/outreach tick`, since a bare `/outreach` stops to ask. At night the job only runs every 20 minutes.
 
 Start with a dry run. Create an empty `DRY_RUN` file in your outreach folder and the job does everything except sending. Delete the file when the journal looks right.
 
