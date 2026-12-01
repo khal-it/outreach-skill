@@ -104,6 +104,14 @@ class PlatformTest(DbTest):
         self.assertEqual((b['requests_today'], b['messages_today'], b['searches_today'], b['requests_week']), (19, 29, 24, 78))
 
 
+    def test_company_slots_ignore_searches_and_dry_runs(self):
+        for i in range(5):
+            p = ledger.upsert_person(self.conn, f'P{i}', self.c)
+            ledger.log_touch(self.conn, p, 'linkedin', 'search', 'done')
+            ledger.log_touch(self.conn, p, 'linkedin', 'connect', 'dry_run')
+        self.assertEqual(rules.company_slots_left(self.conn, self.c), 5)
+
+
 class RenderTest(unittest.TestCase):
     PRIMARY = {'name': 'message', 'channel': 'linkedin_message', 'register': 'en', 'variant': None,
                'fallback': 'nodemo', 'fallback_after': '12', 'text': 'Hi {first}, i put it on {site}: {demo_link}\n{sign_off}'}
@@ -135,6 +143,12 @@ class RenderTest(unittest.TestCase):
         now = datetime(2026, 12, 1, 11, tzinfo=timezone.utc)
         self.assertEqual(rules.choose_template(self.PRIMARY, [self.PRIMARY, self.NODEMO], self.values(),
                                                '2026-12-01T00:00:00+00:00', now), (None, None))
+
+    def test_blank_fallback_after_means_no_wait(self):
+        primary = dict(self.PRIMARY, fallback_after='')
+        t, _ = rules.choose_template(primary, [primary, self.NODEMO], self.values(), '2026-12-01T00:00:00+00:00',
+                                     datetime(2026, 12, 1, 1, tzinfo=timezone.utc))
+        self.assertEqual(t['name'], 'nodemo')
 
     def test_primary_wins_when_filled(self):
         t, _ = rules.choose_template(self.PRIMARY, [self.PRIMARY, self.NODEMO], self.values(demo_link='L'),

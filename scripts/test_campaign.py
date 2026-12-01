@@ -99,6 +99,14 @@ class CampaignTest(HomeBase):
         with self.assertRaisesRegex(campaign.SetupError, 'above the core limit'):
             campaign.load_campaign('c')
 
+    def test_bad_number_is_a_setup_error(self):
+        self.copy_template('c')
+        self.setting('c', 'min_interactions: two')
+        with open(os.path.join(self.home, 'ACTIVE'), 'w') as f: f.write('c')
+        with open(os.path.join(self.home, 'profile.md'), 'w') as f: f.write(PROFILE)
+        with self.assertRaisesRegex(campaign.SetupError, 'campaign c: .*two'):
+            campaign.check(home=self.home)
+
     def test_recipe_adds_channel_and_char_limits(self):
         folder = self.copy_template('c')
         self.setting('c', 'channels: linkedin, eventapp')
@@ -146,12 +154,12 @@ class RenderForTest(HomeBase):
         self.write('profile.md', PROFILE); self.write('ACTIVE', 'c\n')
         folder = self.copy_template('c')
         open(os.path.join(folder, 'messages.md'), 'w').write(
-            '## message\nchannel: linkedin_message\nregister: en\nvariant: A\nfallback: nodemo\nfallback_after: 12\n\n'
+            '## message\nchannel: linkedin_message\nregister: en\napproved: 2026-12-01\nvariant: A\nfallback: nodemo\nfallback_after: 12\n\n'
             'Hi {first}, demo for {Company}: {demo_link}\n{sign_off}\n\n'
-            '## message\nchannel: linkedin_message\nregister: en\nvariant: B\nfallback: nodemo\nfallback_after: 12\n\n'
+            '## message\nchannel: linkedin_message\nregister: en\napproved: 2026-12-01\nvariant: B\nfallback: nodemo\nfallback_after: 12\n\n'
             'Hi {first}, question first. {demo_link}\n{sign_off}\n\n'
-            '## nodemo\nchannel: linkedin_message\nregister: en\n\nHi {first}, with acmebot {site} gets a setter.\n\n'
-            '## email\nchannel: email\nregister: en\nsubject: acmebot on {site}\n\nHi {first}, see {site}.\n')
+            '## nodemo\nchannel: linkedin_message\nregister: en\napproved: 2026-12-01\n\nHi {first}, with acmebot {site} gets a setter.\n\n'
+            '## email\nchannel: email\nregister: en\napproved: 2026-12-01\nsubject: acmebot on {site}\n\nHi {first}, see {site}.\n')
         self.profile, self.camp = campaign.check()
         self.conn = ledger.connect()
         self.co = ledger.upsert_company(self.conn, 'Softr', 'softr.io')
@@ -184,6 +192,16 @@ class RenderForTest(HomeBase):
         out = self.render(now=datetime(2026, 12, 1, 13, tzinfo=timezone.utc))
         self.assertEqual((out['ok'], out['template'], out['text']), (True, 'nodemo', 'Hi Katerina, with acmebot softr.io gets a setter.'))
 
+    def test_fallback_without_accept_counts_from_added(self):
+        email = {'name': 'email', 'channel': 'email', 'register': 'en', 'variant': None, 'approved': '2026-12-01',
+                 'fallback': 'nodemo', 'fallback_after': '12', 'text': 'Hi {first}, {demo_link}'}
+        camp = dict(self.camp, templates=[email] + [t for t in self.camp['templates'] if t['name'] == 'nodemo'])
+        self.conn.execute("update people set created_at='2026-12-01T00:00:00+00:00' where id=?", (self.p,))
+        render = lambda h: campaign.render_for(self.conn, self.p, 'email', self.profile, camp,
+                                               datetime(2026, 12, 1, h, tzinfo=timezone.utc))
+        self.assertFalse(render(11)['ok'])
+        self.assertEqual(render(13)['template'], 'nodemo')
+
     def test_placeholder_website_does_not_fill_site(self):
         co = ledger.upsert_company(self.conn, 'Flow', 'unknown-flow')
         q = ledger.upsert_person(self.conn, 'Ann Lee', co, formality='en')
@@ -198,6 +216,14 @@ class RenderForTest(HomeBase):
     def test_email_subject(self):
         out = self.render('email')
         self.assertEqual((out['ok'], out['subject']), (True, 'acmebot on softr.io'))
+
+    def test_unapproved_template_is_not_sent(self):
+        out = campaign.render_for(self.conn, self.p, 'connect_note', self.profile,
+                                  campaign.load_campaign('c') | {'templates': campaign.load_templates(
+                                      os.path.join(TEMPLATE, 'messages.md'))})
+        self.assertFalse(out['ok'])
+        self.assertIn('template connect_note not approved', out['errors'])
+        self.assertTrue(out['text'].startswith('Hi Katerina'))  # text still there for the approval queue
 
     def test_validate_free_text(self):
         out = campaign.validate_for(self.conn, self.p, 'linkedin_message', 'Hi Katarina, Acmebot update', self.profile, self.camp)

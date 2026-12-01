@@ -110,7 +110,7 @@ def accepted_unmessaged(conn, campaign):
     """People of `campaign` who accepted a connection and never got a message or Meet."""
     return [r['id'] for r in conn.execute("""select p.id from people p where p.campaign=?
         and exists (select 1 from touches t where t.person_id=p.id and t.kind='connect' and t.status='accepted')
-        and not exists (select 1 from touches t where t.person_id=p.id and t.kind in ('meet','message') and t.status='sent')""",
+        and not exists (select 1 from touches t where t.person_id=p.id and t.kind in ('meet','message') and t.status in ('sent','drafted'))""",
         (campaign,))]
 
 
@@ -120,17 +120,21 @@ def queue(conn, step, campaign, now_iso=None):
     if step == 'connect':
         ids = [r['id'] for r in conn.execute("""select p.id from people p join companies c on c.id=p.company_id
             where p.campaign=? and p.status='new' and coalesce(c.qualified,1)=1
-              and not exists (select 1 from touches t where t.person_id=p.id and t.kind='connect')""", (campaign,))]
+              and not exists (select 1 from touches t where t.person_id=p.id and t.kind='connect' and t.status!='dry_run')""", (campaign,))]
     else:
         ids = accepted_unmessaged(conn, campaign)
-    out = []
+    out, picked = [], {}
     for r in conn.execute(f"""select p.id, p.name, p.role, p.linkedin_url, p.email, p.formality, p.priority, c.id company_id,
             c.name company, c.host from people p join companies c on c.id=p.company_id
             where p.id in ({','.join('?' * len(ids))}) and coalesce(c.qualified, 1)=1 order by p.priority, p.id""", ids):
         if not rules.can_message(conn, r['id'])[0] or not rules.company_free_for_cold(conn, r['company_id'], now_iso):
             continue
-        if step == 'connect' and rules.company_slots_left(conn, r['company_id']) == 0:
+        n = picked.get(r['company_id'], 0)
+        if step == 'message' and n:  # one open cold contact per company, also within one tick
             continue
+        if step == 'connect' and rules.company_slots_left(conn, r['company_id']) - n <= 0:
+            continue
+        picked[r['company_id']] = n + 1
         out.append(dict(r))
     return out
 
@@ -155,6 +159,14 @@ def add_follow_up(conn, person_id, due_at, action):
     cur = conn.execute('insert into follow_ups (person_id, due_at, action, campaign, created_at) values (?,?,?,?,?)',
                        (person_id, due_at, action, active_campaign(), _now()))
     conn.commit(); return cur.lastrowid
+
+
+def close_follow_up(conn, follow_up_id):
+    conn.execute("update follow_ups set status='done' where id=?", (follow_up_id,)); conn.commit()
+
+
+def move_follow_up(conn, follow_up_id, due_at):
+    conn.execute('update follow_ups set due_at=? where id=?', (due_at, follow_up_id)); conn.commit()
 
 
 def due_follow_ups(conn, now_iso, campaign=None):
@@ -182,6 +194,16 @@ def set_person(conn, person_id, **cols):
     if bad:
         raise ValueError(f'not a person column: {sorted(bad)}; use set-field for anything else')
     _set(conn, 'people', person_id, cols); conn.commit()
+
+
+COMPANY_COLUMNS = {'qualified', 'disqualify_reason', 'notes'}
+
+
+def set_company(conn, company_id, **cols):
+    bad = set(cols) - COMPANY_COLUMNS
+    if bad:
+        raise ValueError(f'not a company column: {sorted(bad)}; use set-website or set-field')
+    _set(conn, 'companies', company_id, cols); conn.commit()
 
 
 def set_field(conn, entity, entity_id, key, value):
@@ -376,8 +398,11 @@ def main(argv=None):
         t.add_argument(f)
     t.add_argument('--text'); t.add_argument('--variant')
     fu = sub.add_parser('follow-up'); fu.add_argument('person_id', type=int); fu.add_argument('due_at'); fu.add_argument('action')
+    fd = sub.add_parser('follow-up-done'); fd.add_argument('id', type=int)
+    fm = sub.add_parser('follow-up-move'); fm.add_argument('id', type=int); fm.add_argument('due_at')
     rp = sub.add_parser('reply'); rp.add_argument('person_id', type=int); rp.add_argument('channel'); rp.add_argument('text')
     sp = sub.add_parser('set-person'); sp.add_argument('person_id', type=int); sp.add_argument('pairs', nargs='+', help='column=value')
+    sc = sub.add_parser('set-company'); sc.add_argument('ref'); sc.add_argument('pairs', nargs='+', help='column=value')
     qu = sub.add_parser('queue'); qu.add_argument('step', choices=['connect', 'message'])
     ap_ = sub.add_parser('add-prospect')
     for f in ('--name', '--role', '--company'):
@@ -409,10 +434,16 @@ def main(argv=None):
         print(json.dumps({'touch_id': log_touch(conn, int(a.person_id), a.channel, a.kind, a.status, a.text, a.variant)}))
     elif a.cmd == 'follow-up':
         print(json.dumps({'follow_up_id': add_follow_up(conn, a.person_id, a.due_at, a.action)}))
+    elif a.cmd == 'follow-up-done':
+        close_follow_up(conn, a.id)
+    elif a.cmd == 'follow-up-move':
+        move_follow_up(conn, a.id, a.due_at)
     elif a.cmd == 'reply':
         record_reply(conn, a.person_id, a.channel, a.text)
     elif a.cmd == 'set-person':
         set_person(conn, a.person_id, **dict(p.split('=', 1) for p in a.pairs))
+    elif a.cmd == 'set-company':
+        set_company(conn, _company_id(conn, a.ref), **dict(p.split('=', 1) for p in a.pairs))
     elif a.cmd == 'set-field':
         eid = _company_id(conn, a.ref) if a.entity == 'company' else int(a.ref)
         set_field(conn, a.entity, eid, a.key, a.value)
